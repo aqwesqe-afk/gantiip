@@ -193,10 +193,10 @@ jobs:
                   Tekan t = Tekan.aktif;
                   if (t == null) throw new IOException("Aksesibilitas mati");
                   t.performGlobalAction(Tekan.GLOBAL_ACTION_QUICK_SETTINGS);
-                  Thread.sleep(1500);
+                  Thread.sleep(900);
                   boolean ketemu = t.ketuk();
-                  Thread.sleep(1500);
-                  t.performGlobalAction(Tekan.GLOBAL_ACTION_BACK);
+                  Thread.sleep(700);
+                  if (!hasWindowFocus()) t.performGlobalAction(Tekan.GLOBAL_ACTION_BACK);
                   Thread.sleep(500);
                   if (!ketemu) throw new IOException("Tombol Mode pesawat tidak ketemu");
                   if (menyala() != mau) throw new IOException("Mode pesawat tidak berubah");
