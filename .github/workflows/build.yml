@@ -36,10 +36,6 @@ jobs:
                   versionName '1.0'
               }
           }
-          dependencies {
-              implementation 'dev.rikka.shizuku:api:13.1.5'
-              implementation 'dev.rikka.shizuku:provider:13.1.5'
-          }
           EOF
 
           cat > app/src/main/AndroidManifest.xml <<'EOF'
@@ -54,10 +50,13 @@ jobs:
                   <category android:name="android.intent.category.LAUNCHER"/>
                 </intent-filter>
               </activity>
-              <provider android:name="rikka.shizuku.ShizukuProvider"
-                  android:authorities="${applicationId}.shizuku"
-                  android:enabled="true" android:exported="true" android:multiprocess="false"
-                  android:permission="android.permission.INTERACT_ACROSS_USERS_FULL"/>
+              <service android:name=".Tekan" android:exported="true"
+                  android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                <intent-filter>
+                  <action android:name="android.accessibilityservice.AccessibilityService"/>
+                </intent-filter>
+                <meta-data android:name="android.accessibilityservice" android:resource="@xml/akses"/>
+              </service>
             </application>
           </manifest>
           EOF
@@ -66,17 +65,15 @@ jobs:
           package id.gantiip;
 
           import android.app.Activity;
-          import android.content.pm.PackageManager;
           import android.os.*;
           import android.view.WindowManager;
           import android.widget.*;
           import java.io.*;
-          import java.lang.reflect.Method;
           import java.net.*;
-          import rikka.shizuku.Shizuku;
 
           public class MainActivity extends Activity {
               EditText awalan, jeda;
+              TextView ipKini;
               TextView log;
               volatile boolean jalan;
               Thread kerja;
@@ -86,6 +83,11 @@ jobs:
                   LinearLayout l = new LinearLayout(this);
                   l.setOrientation(LinearLayout.VERTICAL);
                   l.setPadding(40, 40, 40, 40);
+                  ipKini = new TextView(this);
+                  ipKini.setTextSize(22);
+                  ipKini.setText("IP sekarang: ... (ketuk untuk cek)");
+                  ipKini.setOnClickListener(v -> segarkan());
+                  l.addView(ipKini);
                   awalan = isian(l, "Angka depan IP (contoh 112 atau 112,114)", "112");
                   jeda = isian(l, "Lama mode pesawat (10-15 detik)", "10");
                   tombol(l, "START").setOnClickListener(v -> mulai());
@@ -126,10 +128,9 @@ jobs:
 
               void mulai() {
                   if (kerja != null && kerja.isAlive()) return;
-                  if (!Shizuku.pingBinder()) { tulis("Shizuku belum jalan."); return; }
-                  if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-                      Shizuku.requestPermission(1);
-                      tulis("Izinkan Shizuku, lalu tekan START lagi.");
+                  if (Tekan.aktif == null) {
+                      tulis("Aktifkan Ganti IP di Aksesibilitas, lalu tekan START lagi.");
+                      startActivity(new android.content.Intent("android.settings.ACCESSIBILITY_SETTINGS"));
                       return;
                   }
                   String[] target = awalan.getText().toString().trim().split("[, ]+");
@@ -181,14 +182,26 @@ jobs:
                   }
               }
 
-              void pesawat(String mode) throws Exception {
-                  Method m = Shizuku.class.getDeclaredMethod(
-                      "newProcess", String[].class, String[].class, String.class);
-                  m.setAccessible(true);
-                  java.lang.Process p = (java.lang.Process) m.invoke(null,
-                      new String[]{"cmd", "connectivity", "airplane-mode", mode}, null, null);
-                  if (p.waitFor() != 0) throw new IOException("Perintah mode pesawat gagal");
+              boolean menyala() {
+                  return android.provider.Settings.Global.getInt(
+                      getContentResolver(), "airplane_mode_on", 0) == 1;
               }
+
+              void pesawat(String mode) throws Exception {
+                  boolean mau = mode.equals("enable");
+                  if (menyala() == mau) return;
+                  Tekan t = Tekan.aktif;
+                  if (t == null) throw new IOException("Aksesibilitas mati");
+                  t.performGlobalAction(Tekan.GLOBAL_ACTION_QUICK_SETTINGS);
+                  Thread.sleep(1500);
+                  boolean ketemu = t.ketuk();
+                  Thread.sleep(1500);
+                  t.performGlobalAction(Tekan.GLOBAL_ACTION_BACK);
+                  Thread.sleep(500);
+                  if (!ketemu) throw new IOException("Tombol Mode pesawat tidak ketemu");
+                  if (menyala() != mau) throw new IOException("Mode pesawat tidak berubah");
+              }
+
 
               String cekIp() {
                   try {
@@ -199,14 +212,78 @@ jobs:
                       c.setRequestProperty("Connection", "close");
                       try (BufferedReader r = new BufferedReader(
                               new InputStreamReader(c.getInputStream()))) {
-                          return r.readLine();
+                          String ip = r.readLine();
+                          runOnUiThread(() -> ipKini.setText("IP sekarang: " + ip));
+                          return ip;
                       }
-                  } catch (Exception e) { return null; }
+                  } catch (Exception e) {
+                      runOnUiThread(() -> ipKini.setText("IP sekarang: tidak terbaca"));
+                      return null;
+                  }
+              }
+
+              void segarkan() {
+                  new Thread(() -> cekIp()).start();
+              }
+
+              @Override protected void onResume() {
+                  super.onResume();
+                  segarkan();
               }
 
               @Override protected void onDestroy() {
                   berhenti();
                   super.onDestroy();
+              }
+          }
+          EOF
+          mkdir -p app/src/main/res/xml
+          cat > app/src/main/res/xml/akses.xml <<'EOF'
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:accessibilityFlags="flagRetrieveInteractiveWindows"
+              android:canRetrieveWindowContent="true"
+              android:canPerformGestures="true"/>
+          EOF
+
+          cat > app/src/main/java/id/gantiip/Tekan.java <<'EOF'
+          package id.gantiip;
+
+          import android.accessibilityservice.*;
+          import android.graphics.*;
+          import android.view.accessibility.*;
+
+          public class Tekan extends AccessibilityService {
+              static volatile Tekan aktif;
+              @Override protected void onServiceConnected() { aktif = this; }
+              @Override public boolean onUnbind(android.content.Intent i) { aktif = null; return false; }
+              @Override public void onAccessibilityEvent(AccessibilityEvent e) {}
+              @Override public void onInterrupt() {}
+
+              boolean ketuk() {
+                  for (AccessibilityWindowInfo w : getWindows())
+                      if (cari(w.getRoot())) return true;
+                  return false;
+              }
+
+              boolean cari(AccessibilityNodeInfo n) {
+                  if (n == null) return false;
+                  String t = (n.getText() + " " + n.getContentDescription()).toLowerCase();
+                  if (n.isVisibleToUser() && (t.contains("pesawat") || t.contains("airplane")
+                          || t.contains("penerbangan"))) {
+                      for (AccessibilityNodeInfo p = n; p != null; p = p.getParent())
+                          if (p.isClickable()) return p.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                      Rect r = new Rect();
+                      n.getBoundsInScreen(r);
+                      Path path = new Path();
+                      path.moveTo(r.centerX(), r.centerY());
+                      return dispatchGesture(new GestureDescription.Builder()
+                          .addStroke(new GestureDescription.StrokeDescription(path, 0, 100))
+                          .build(), null, null);
+                  }
+                  for (int i = 0; i < n.getChildCount(); i++)
+                      if (cari(n.getChild(i))) return true;
+                  return false;
               }
           }
           EOF
