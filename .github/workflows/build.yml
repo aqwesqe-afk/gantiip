@@ -185,7 +185,7 @@ jobs:
                   Method m = Shizuku.class.getDeclaredMethod(
                       "newProcess", String[].class, String[].class, String.class);
                   m.setAccessible(true);
-                  Process p = (Process) m.invoke(null,
+                  java.lang.Process p = (java.lang.Process) m.invoke(null,
                       new String[]{"cmd", "connectivity", "airplane-mode", mode}, null, null);
                   if (p.waitFor() != 0) throw new IOException("Perintah mode pesawat gagal");
               }
