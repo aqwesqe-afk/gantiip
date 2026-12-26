@@ -4,6 +4,7 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -13,7 +14,8 @@ jobs:
           gradle-version: "8.7"
       - name: Tulis kode aplikasi
         run: |
-          mkdir -p app/src/main/java/id/gantiip
+          mkdir -p app/src/main/java/id/gantiip app/src/main/res/drawable
+          cp logo.jpg app/src/main/res/drawable/logo.jpg
 
           cat > settings.gradle <<'EOF'
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
@@ -42,7 +44,7 @@ jobs:
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET"/>
             <uses-permission android:name="android.permission.VIBRATE"/>
-            <application android:label="Ganti IP" android:theme="@android:style/Theme.Material">
+            <application android:label="Ganti IP" android:icon="@drawable/logo" android:theme="@android:style/Theme.Material">
               <activity android:name=".MainActivity" android:exported="true"
                   android:configChanges="orientation|screenSize|uiMode|keyboardHidden">
                 <intent-filter>
@@ -85,11 +87,13 @@ jobs:
                   l.setPadding(40, 40, 40, 40);
                   ipKini = new TextView(this);
                   ipKini.setTextSize(22);
-                  ipKini.setText("IP sekarang: ... (ketuk untuk cek)");
+                  tampilIp("...");
                   ipKini.setOnClickListener(v -> segarkan());
                   l.addView(ipKini);
+                  Button segar = tombol(l, "⟳");
+                  segar.setOnClickListener(v -> { tampilIp("..."); segarkan(); });
                   awalan = isian(l, "Angka depan IP (contoh 112 atau 112,114)", "112");
-                  jeda = isian(l, "Lama mode pesawat (10-15 detik)", "10");
+                  jeda = isian(l, "Lama mode pesawat (10-30 detik)", "10");
                   tombol(l, "START").setOnClickListener(v -> mulai());
                   tombol(l, "STOP").setOnClickListener(v -> berhenti());
                   log = new TextView(this);
@@ -97,8 +101,61 @@ jobs:
                   l.addView(log);
                   ScrollView s = new ScrollView(this);
                   s.addView(l);
+                  hias(l, s);
+                  l.removeView(ipKini);
+                  l.removeView(segar);
+                  LinearLayout baris = new LinearLayout(this);
+                  baris.addView(ipKini, new LinearLayout.LayoutParams(0, -1, 1));
+                  LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(170, -1);
+                  sp.setMargins(12, 0, 0, 0);
+                  segar.setTextSize(32);
+                  segar.setMinWidth(0);
+                  segar.setPadding(0, 0, 0, 0);
+                  baris.addView(segar, sp);
+                  l.addView(baris, 0, new LinearLayout.LayoutParams(-1, -2));
                   setContentView(s);
               }
+
+                  android.graphics.drawable.GradientDrawable kotak(int warna) {
+                      android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+                      g.setColor(warna);
+                      g.setCornerRadius(36);
+                      return g;
+                  }
+
+                  void hias(LinearLayout l, ScrollView s) {
+                      s.setBackgroundColor(0xFF131A24);
+                      for (int i = 0; i < l.getChildCount(); i++) {
+                          TextView v = (TextView) l.getChildAt(i);
+                          LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+                          p.setMargins(0, 6, 0, 6);
+                          v.setLayoutParams(p);
+                          v.setPadding(32, 18, 32, 18);
+                          if (v instanceof Button) {
+                              v.setBackground(kotak(v.getText().toString().equals("START") ? 0xFF5EE6C4 : 0xFF7C6CF0));
+                              v.setTextColor(v.getText().toString().equals("START") ? 0xFF0B1220 : 0xFFFFFFFF);
+                              v.setTextSize(18);
+                          } else if (v instanceof EditText) {
+                              v.setBackground(kotak(0xFF1C2029));
+                              v.setTextSize(22);
+                              v.setGravity(android.view.Gravity.CENTER);
+                          } else if (v == ipKini) {
+                              v.setBackground(kotak(0xFF1E2A3D));
+                              v.setTextColor(0xFF5EE6C4);
+                              v.setTextSize(28);
+                              v.setGravity(android.view.Gravity.CENTER);
+                              v.setPadding(32, 28, 32, 28);
+                          } else if (v == log) {
+                              v.setBackground(kotak(0xFF1C2029));
+                              v.setTypeface(android.graphics.Typeface.MONOSPACE);
+                              v.setTextSize(13);
+                              v.setMinHeight(300);
+                          } else {
+                              v.setTextColor(0xFF9CA3AF);
+                              v.setPadding(8, 12, 8, 0);
+                          }
+                      }
+                  }
 
               EditText isian(LinearLayout l, String label, String nilai) {
                   TextView t = new TextView(this);
@@ -138,7 +195,7 @@ jobs:
                   int d;
                   try { d = Integer.parseInt(jeda.getText().toString().trim()); }
                   catch (Exception e) { d = 10; }
-                  final int detik = Math.max(10, Math.min(15, d));
+                  final int detik = Math.max(10, Math.min(30, d));
                   jalan = true;
                   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                   kerja = new Thread(() -> cari(target, detik));
@@ -221,13 +278,19 @@ jobs:
                       try (BufferedReader r = new BufferedReader(
                               new InputStreamReader(c.getInputStream()))) {
                           String ip = r.readLine();
-                          runOnUiThread(() -> ipKini.setText("IP sekarang: " + ip));
+                          runOnUiThread(() -> tampilIp(ip));
                           return ip;
                       }
                   } catch (Exception e) {
-                      runOnUiThread(() -> ipKini.setText("IP sekarang: tidak terbaca"));
+                      runOnUiThread(() -> tampilIp("tidak terbaca"));
                       return null;
                   }
+              }
+
+              void tampilIp(String ip) {
+                  android.text.SpannableString t = new android.text.SpannableString("IP SEKARANG\n" + ip);
+                  t.setSpan(new android.text.style.ForegroundColorSpan(0xFFFFFFFF), 12, t.length(), 0);
+                  ipKini.setText(t);
               }
 
               void segarkan() {
