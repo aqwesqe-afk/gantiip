@@ -189,17 +189,25 @@ jobs:
 
               void pesawat(String mode) throws Exception {
                   boolean mau = mode.equals("enable");
+                  for (int coba = 1; coba <= 3 && menyala() != mau; coba++) sekali(mode);
+                  if (menyala() != mau) throw new IOException("Mode pesawat tidak berubah");
+              }
+
+              void sekali(String mode) throws Exception {
+                  boolean mau = mode.equals("enable");
                   if (menyala() == mau) return;
                   Tekan t = Tekan.aktif;
                   if (t == null) throw new IOException("Aksesibilitas mati");
-                  t.performGlobalAction(Tekan.GLOBAL_ACTION_QUICK_SETTINGS);
-                  Thread.sleep(900);
-                  boolean ketemu = t.ketuk();
-                  Thread.sleep(700);
+                  t.tarikPanel();
+                  Thread.sleep(1300);
+                  t.ketuk();
+                  Thread.sleep(1500);
                   if (!hasWindowFocus()) t.performGlobalAction(Tekan.GLOBAL_ACTION_BACK);
+                  Thread.sleep(700);
+                  if (!hasWindowFocus()) t.startActivity(new android.content.Intent(t, MainActivity.class)
+                      .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                          | android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
                   Thread.sleep(500);
-                  if (!ketemu) throw new IOException("Tombol Mode pesawat tidak ketemu");
-                  if (menyala() != mau) throw new IOException("Mode pesawat tidak berubah");
               }
 
 
@@ -260,16 +268,36 @@ jobs:
               @Override public void onAccessibilityEvent(AccessibilityEvent e) {}
               @Override public void onInterrupt() {}
 
+              void tarikPanel() {
+                  android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+                  Path path = new Path();
+                  path.moveTo(m.widthPixels * 0.85f, 5);
+                  path.lineTo(m.widthPixels * 0.85f, m.heightPixels * 0.6f);
+                  dispatchGesture(new GestureDescription.Builder()
+                      .addStroke(new GestureDescription.StrokeDescription(path, 0, 300))
+                      .build(), null, null);
+              }
+
               boolean ketuk() {
                   for (AccessibilityWindowInfo w : getWindows())
                       if (cari(w.getRoot())) return true;
-                  return false;
+                  // cadangan: posisi ikon pesawat di pusat kontrol HP ini
+                  android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+                  Path titik = new Path();
+                  titik.moveTo(m.widthPixels * 0.17f, m.heightPixels * 0.46f);
+                  return dispatchGesture(new GestureDescription.Builder()
+                      .addStroke(new GestureDescription.StrokeDescription(titik, 0, 100))
+                      .build(), null, null);
               }
 
               boolean cari(AccessibilityNodeInfo n) {
-                  if (n == null) return false;
+                  if (n == null || getPackageName().contentEquals(String.valueOf(n.getPackageName())))
+                      return false;
                   String t = (n.getText() + " " + n.getContentDescription()).toLowerCase();
-                  if (n.isVisibleToUser() && (t.contains("pesawat") || t.contains("airplane")
+                  Rect kotak = new Rect();
+                  n.getBoundsInScreen(kotak);
+                  if (n.isVisibleToUser()
+                          && kotak.top > getResources().getDisplayMetrics().heightPixels / 5 && (t.contains("pesawat") || t.contains("airplane")
                           || t.contains("penerbangan"))) {
                       for (AccessibilityNodeInfo p = n; p != null; p = p.getParent())
                           if (p.isClickable()) return p.performAction(AccessibilityNodeInfo.ACTION_CLICK);
