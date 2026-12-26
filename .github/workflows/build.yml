@@ -15,7 +15,13 @@ jobs:
       - name: Tulis kode aplikasi
         run: |
           mkdir -p app/src/main/java/id/gantiip app/src/main/res/drawable
-          cp logo.jpg app/src/main/res/drawable/logo.jpg
+          shopt -s nullglob nocaseglob
+          gambar=(*.jpg *.jpeg *.png)
+          if [ ${#gambar[@]} -eq 0 ]; then echo "Belum ada gambar logo di repository"; exit 1; fi
+          g="${gambar[0]}"
+          case "${g,,}" in *.png) akhiran=png ;; *) akhiran=jpg ;; esac
+          cp "$g" "app/src/main/res/drawable/logo.$akhiran"
+          shopt -u nullglob nocaseglob
 
           cat > settings.gradle <<'EOF'
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
